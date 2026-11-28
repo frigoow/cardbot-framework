@@ -174,6 +174,46 @@ struct WorldSet {
 };
 
 /**
+ * Collapses duplicate worlds (by Key, ordered by operator<) in place, summing
+ * their weights so each distinct world is evaluated once with its full
+ * multiplicity. Useful when worlds come from an external or belief-weighted
+ * proposal sampler instead of drawWorlds().
+ */
+template <class State, class Key>
+void dedupWorlds(const std::vector<Key>& keys, WorldSet<State>& worlds) {
+    const std::size_t n = worlds.states.size();
+    if (keys.size() != n) throw std::invalid_argument("cardbot::dedupWorlds: keys and states size mismatch");
+    if (n <= 1) {
+        if (n == 1 && worlds.weights.empty()) worlds.weights.push_back(1.0);
+        return;
+    }
+    const bool has_w = !worlds.weights.empty();
+    if (has_w && worlds.weights.size() != n)
+        throw std::invalid_argument("cardbot::dedupWorlds: weights and states size mismatch");
+
+    std::vector<std::size_t> order(n);
+    for (std::size_t i = 0; i < n; ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return keys[a] < keys[b]; });
+
+    std::vector<State> out_s;
+    std::vector<double> out_w;
+    out_s.reserve(n);
+    out_w.reserve(n);
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::size_t idx = order[k];
+        const double w = has_w ? worlds.weights[idx] : 1.0;
+        if (k > 0 && keys[idx] == keys[order[k - 1]]) {
+            out_w.back() += w;
+        } else {
+            out_s.push_back(std::move(worlds.states[idx]));
+            out_w.push_back(w);
+        }
+    }
+    worlds.states.swap(out_s);
+    worlds.weights.swap(out_w);
+}
+
+/**
  * The worlds for one decision. Source is the game's (all hands H are the
  * game's own type, ordered by operator<):
  *

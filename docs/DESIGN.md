@@ -2,9 +2,10 @@
 
 A header-only C++ library and a Python package, in the spirit of
 [ismcsolver](https://github.com/sfranzen/ismcsolver): a game implements one
-interface, and gets the pipeline that made the Manille and Belote bots
-strong. A new game is still real work (its rules, its features), but none of
-the search, sampling, training or evaluation has to be written again.
+interface, and gets the pipeline that powers our Manille, Bulgarian Belot,
+and Contract Bridge bots. A new game is still real work (its rules, its
+features), but none of the search, sampling, training or evaluation has to
+be written again.
 
 ## The pipeline for a new game
 
@@ -161,36 +162,19 @@ distillation and bidding take functions (collect, augment, generate, predict,
 export, loss). Bulgarian Belot trains through them (`python/bg` in
 belote-bot), with results identical to its own earlier trainers.
 
-## Order of work
+## Status
 
-The Bulgarian Belot pipeline already runs all eight steps for one game, so
-it is the starting point: each step is generalized from it and Belot is
-moved onto the general version, checked for identical results (decisions
-and hint values bit for bit in C++; the same training curves for a
-fixed-seed run in Python).
+All core C++ and Python building blocks are implemented, tested in CI
+(portable + AVX2 C++, Python end-to-end tests on `MiniTricks` and
+`MiniTrump`, and Kotlin Multiplatform desktop/Android builds), and proven
+across three shipped repositories:
 
-1. Network kernels: `cardbot/nn.h` (done, bit-identical).
-2. World sampler: `cardbot/sampler.h` (done, bit-identical on Belot).
-3. The `Game` interface, `randomAgent`, `ismctsAgent`, `rolloutAgent`, the
-   search building blocks (`cardbot/search.h`, bit-identical on Belot's
-   search), the exact endgame (`cardbot/endgame.h`: alpha-beta with the
-   game's table key, move ordering and equivalent-move hooks, and a play-out
-   leaf for it) and duels (done; Belot plays through it).
-4. The Python package: environment template, Q-GRU, DMC, fast policy and its
-   distillation with the C++ policy agent, counterfactual bidding
-   (`cardbot/bidding.h`, `train/bidding.py`) and the refit with the learned
-   bidder (done, tested on toy games with and without an auction). Belot's
-   trainers become thin adapters between its training runs.
-5. A small example game (Whist-like) written from scratch against the
-   interface, to prove the pipeline end to end for a game the framework has
-   never seen, and the "new game" guide.
-6. Belgian Belote and Manille onto it where it pays off.
-
-Training runs import the game repositories' code, so their switch-overs
-happen between runs.
+1. **Network kernels & models** (`cardbot/nn.h`, `cardbot/models.h`): portable scalar and AVX2/FMA forward passes for `QGRU`, `FastPolicy`, `BeliefNet` (play-history GRU), and `BidNet`.
+2. **World sampler** (`cardbot/sampler.h`): exact DP counting, enumeration, uniform and belief-weighted proposal sampling (`HiddenDeal::sampleWeighted`), and per-card marginals.
+3. **Search, endgame & evaluation** (`cardbot/game.h`, `agents.h`, `policy.h`, `search.h`, `endgame.h`, `eval.h`): `randomAgent`, `ismctsAgent`, `rolloutAgent`, `fastPolicyAgent`, deterministic CRN `sampleLogits`, `drawWorlds` / `dedupWorlds`, work-stealing multi-threaded `raceMoves` with `QBlend` and overrule guards, alpha-beta `endgame.h`, and paired duplicate `duel` / `duelPaired`.
+4. **Python trainers** (`python/cardbot/`): `BatchEnv` and `BidEnv` pybind11 templates, `dmc.py` (BF16 DMC self-play with replay), `bidding.py` (counterfactual EMA bidder), `exit.py` (Expert Iteration on search-labeled deals), and `distill.py` (`FastPolicy` distillation).
+5. **Shipped games**: [manil-bot](https://github.com/frigoow/manil-bot), [belote-bot](https://github.com/frigoow/belote-bot), and [bridge-bot](https://github.com/frigoow/bridge-bot).
 
 ## Open source
 
-Apache-2.0, like manil-bot. Third-party: ismcsolver (MIT). Benchmarks for the
-README: Bulgarian Belot against Kostov's bots (54.35% ± 1.74 pp of 2000 games
-against his Master), Manille's ladder.
+Apache-2.0. Third-party: `ismcsolver` (MIT). See [README.md](../README.md) for cross-game benchmark results and a getting-started guide.

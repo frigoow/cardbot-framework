@@ -9,7 +9,9 @@
 #include "cardbot/env.h"
 #include "cardbot/models.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -35,6 +37,41 @@ std::vector<float> legalLogits(const FastPolicyModel& model, const Enc& enc, con
         out[k] = logits[std::size_t(slot)];
     }
     return out;
+}
+
+/**
+ * Picks an index from `logits`: argmax when temperature <= 0, otherwise a
+ * softmax(logits / temperature) draw driven by a deterministic SplitMix64 hash
+ * of (world_seed, step). Using the same (world_seed, step) across candidate
+ * moves inside a search preserves Common Random Numbers and thread-independent
+ * determinism without extra allocations.
+ */
+inline std::size_t sampleLogits(const std::vector<float>& logits, double temperature,
+                                std::uint64_t world_seed, std::uint64_t step) {
+    if (logits.empty()) throw std::invalid_argument("sampleLogits: empty logits");
+    if (logits.size() == 1) return 0;
+    std::size_t best = 0;
+    float mx = logits[0];
+    for (std::size_t k = 1; k < logits.size(); ++k) {
+        if (logits[k] > mx) { mx = logits[k]; best = k; }
+    }
+    if (temperature <= 0.0) return best;
+
+    std::uint64_t z = world_seed ^ (step * 0x9E3779B97F4A7C15ull + 0xBF58476D1CE4E5B9ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    z = z ^ (z >> 31);
+    const double u = double(z >> 11) * (1.0 / 9007199254740992.0);  // [0, 1)
+
+    const double inv_t = 1.0 / temperature;
+    double sum = 0.0;
+    for (float v : logits) sum += std::exp((double(v) - double(mx)) * inv_t);
+    double target = u * sum;
+    for (std::size_t k = 0; k + 1 < logits.size(); ++k) {
+        target -= std::exp((double(logits[k]) - double(mx)) * inv_t);
+        if (target <= 0.0) return k;
+    }
+    return logits.size() - 1;
 }
 
 /**

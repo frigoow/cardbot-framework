@@ -4,6 +4,8 @@
 #include "cardbot/agents.h"
 #include "cardbot/eval.h"
 #include "cardbot/game.h"
+#include "cardbot/policy.h"
+#include "cardbot/search.h"
 #include "mini_tricks.h"
 
 #include <algorithm>
@@ -57,6 +59,29 @@ int main() {
         [](double t0, double t1) { return (t0 + t1) > 0 ? 1.0 : (t0 + t1) < 0 ? -1.0 : 0.0; }, 5, 4);
     CHECK(r6.mean - r6.ci95 > 0);
     CHECK(r6.a_better + r6.a_tied <= 1.0 + 1e-9);
+    // sampleLogits: argmax at temperature <= 0, deterministic CRN softmax at temperature > 0
+    {
+        const std::vector<float> lg = {-1.0f, 2.0f, 1.5f};
+        CHECK(cardbot::sampleLogits(lg, 0.0, 42, 3) == 1);
+        const std::size_t a = cardbot::sampleLogits(lg, 0.5, 42, 3);
+        const std::size_t b = cardbot::sampleLogits(lg, 0.5, 42, 3);
+        CHECK(a == b);
+        std::array<int, 3> counts{};
+        for (std::uint64_t s = 0; s < 2000; ++s) ++counts[cardbot::sampleLogits(lg, 0.5, s, 0)];
+        CHECK(counts[1] > counts[2] && counts[2] > counts[0] && counts[0] >= 0);
+    }
+    // dedupWorlds: collapses duplicate keys while preserving multiplicity weights
+    {
+        cardbot::WorldSet<int> ws;
+        ws.states = {10, 20, 10, 30, 20};
+        ws.weights = {1.0, 2.5, 1.0, 0.5, 1.5};
+        std::vector<int> keys = {2, 1, 2, 3, 1};
+        cardbot::dedupWorlds(keys, ws);
+        CHECK(ws.states.size() == 3 && ws.weights.size() == 3);
+        CHECK(ws.states[0] == 20 && std::fabs(ws.weights[0] - 4.0) < 1e-9);
+        CHECK(ws.states[1] == 10 && std::fabs(ws.weights[1] - 2.0) < 1e-9);
+        CHECK(ws.states[2] == 30 && std::fabs(ws.weights[2] - 0.5) < 1e-9);
+    }
     if (failures) { std::fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     std::printf("cardbot agents: all checks passed\n");
     return 0;
