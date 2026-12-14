@@ -64,7 +64,7 @@ tune:
 A game adopts only the parts it wants: [manil-bot](https://github.com/frigoow/manil-bot)
 shares `:platform` and `build-logic` while keeping its pre-extraction engine,
 while [belote-bot](https://github.com/frigoow/belote-bot) and
-[bridge-bot](https://github.com/frigoow/bridge-bot) use the full C++ and Python
+CardBot Bridge use the full C++ and Python
 stack.
 
 ## The game interface (C++)
@@ -187,7 +187,7 @@ across three shipped repositories:
 2. **World sampler** (`cardbot/sampler.h`): exact DP counting, enumeration, combination `Placement` mixtures (`addPlacement`, `countFor`), uniform and belief-weighted proposal sampling (`HiddenDeal::sampleWeighted`), and exact per-card `marginals()`.
 3. **Search, endgame & evaluation** (`cardbot/game.h`, `agents.h`, `policy.h`, `search.h`, `endgame.h`, `eval.h`): `randomAgent`, `ismctsAgent`, `rolloutAgent`, `fastPolicyAgent`, deterministic CRN `sampleLogits`, `drawWorlds` / `dedupWorlds`, work-stealing multi-threaded `raceMoves` with `QBlend` and overrule guards, alpha-beta `endgame.h`, and paired duplicate `duel` / `duelPaired`.
 4. **Python trainers** (`python/cardbot/`): `BatchEnv` and `BidEnv` pybind11 templates, `dmc.py` (BF16 DMC self-play with replay), `bidding.py` (counterfactual EMA bidder), `exit.py` (Expert Iteration on search-labeled deals), and `distill.py` (`FastPolicy` distillation).
-5. **Shipped games**: [manil-bot](https://github.com/frigoow/manil-bot) (Manille, `:platform` + `build-logic`), [belote-bot](https://github.com/frigoow/belote-bot) (Bulgarian Belot at 58.75% ± 1.74 pp / +61 Elo vs Master + Belgian Belote, full stack), and [bridge-bot](https://github.com/frigoow/bridge-bot) (Contract Bridge, full C++/Python stack).
+5. **Shipped games**: [manil-bot](https://github.com/frigoow/manil-bot) (Manille, `:platform` + `build-logic`), [belote-bot](https://github.com/frigoow/belote-bot) (Bulgarian Belot at 58.75% ± 1.74 pp / +61 Elo vs Master + Belgian Belote, full stack), and CardBot Bridge (Contract Bridge, full C++/Python stack, Docker images `ghcr.io/frigoow/cardbot-rl` & `ghcr.io/frigoow/cardbot-brill`).
 
 ## Open source
 
