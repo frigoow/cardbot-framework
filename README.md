@@ -12,7 +12,19 @@ The framework grew out of 32-card, 8-trick games (Manille, Belgian Belote, and B
 |---|---|---|---|
 | **Manille** | [manil-bot](https://github.com/frigoow/manil-bot) | 32 cards, 8 tricks, trump/mull + knocking, 101-pt match, Android/desktop app | Shares `:platform` + `build-logic` (bot predates C++/Python extraction). **+2.29 pts/deal** vs ISMCTS-5000 (4,000 deals); **+0.81** trump / **+1.07** mull pts/deal vs GPU SPARTA (500 deals each); 32 ms/move (16.6 ms undoubled) at 1,000 worlds |
 | **Bulgarian Belot & Belgian Belote** | [belote-bot](https://github.com/frigoow/belote-bot) | 32 cards, 8 tricks, full auction + declarations + play, 151-pt / 101-pt match, Android/desktop app | Full C++, Python, and KMP stack (~39.5 MB pure C++ weights, zero ONNX). Bulgarian Belot: **58.75% ± 1.74 pp** (**+12.6 ± 1.9 pts/game**, **+61 Elo**) over 2,000 full 151-pt games vs Kostov's unlimited-time Master at 50 ms/call. Belgian Belote: **+0.88 ± 0.22** units/deal vs ISMCTS-1000 |
-| **Contract Bridge** | [bridge-bot](https://github.com/frigoow/bridge-bot) | 52 cards, 13 tricks, Suit & NT card play (trained from scratch on 1x RTX 3060) | Full C++ and Python stack; integrated into upstream [BEN](https://github.com/lorserker/ben) (`v2.0` `629/78` raw-auction models, ~18.8 MB ONNX). Inside BEN vs full stock `onnx.conf`: **54.28% ± 3.51% MP** (**+0.88 ± 0.50 IMPs/bd**, **2.32x faster**) on 292 unseen human BBO Daylongs, and **52.38% MP / +0.25 IMPs/bd** on 400 unseen BEN deals. Direct sampler check: **+4.95 pp** honor accuracy at **4.6x faster** speed (**138x faster** for `BeliefNet` alone) |
+| **Contract Bridge** | `CardBot Bridge` *(Docker + [BEN](https://github.com/lorserker/ben))* | 52 cards, 13 tricks, full bidding + Suit/NT card play | Powers [BEN](https://github.com/lorserker/ben) `v2.0` ONNX card play (also used by `BENCB`, `BrilliaNN`, and `Rusty` on [Brill Bridge Challenge](https://brillchallenge.snippen.dk/): **+0.88 ± 0.50 IMPs/bd**, **54.3% MP**, **2.32× faster** on 292 unseen BBO Daylongs; sampler **+4.95 pp** honor accuracy at **4.6×** speed, **138×** for `BeliefNet` alone). Full standalone bots on GHCR: **`CardBot-RL`** (Teams/Pairs: **+0.43 ± 0.28 IMP/bd**, **51.2% MP** over 600 disclosed deals vs ONNX `BENCB`; **+1.51 IMP/bd** undisclosed / **+0.66** disclosed vs stock `BEN` over 200 deals) and **`CardBot-Brill`** (1-seat Dailies: **+0.44 ± 0.19 IMP/bd**, **54.0% MP** over 600 deals vs `Brill NN + v3.2`) |
+
+### Try the Contract Bridge Bots (Docker)
+
+Both Contract Bridge bots are published as lightweight, CPU-only Seat Robot API containers (`< 1 GB` RAM, `~350–520 MB` peak measured, 2–4 CPU cores):
+
+```bash
+# 1-Seat Brill Daily specialist (partners Brill)
+docker run -d -p 8085:8085 -e THREADS=4 ghcr.io/frigoow/cardbot-brill:latest
+
+# Full Pair / Robot Teams bot (self-play bidding + cardbot-framework play & search)
+docker run -d -p 8086:8085 -e THREADS=4 ghcr.io/frigoow/cardbot-rl:latest
+```
 
 ---
 
