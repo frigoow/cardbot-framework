@@ -189,55 +189,177 @@ fun ScoreBox(label: String, score: Int, color: Color, modifier: Modifier, big: B
 
 enum class Tail { BottomStart, BottomEnd, Start }
 
+/**
+ * Window-coordinate bounding box and outer corner radius (in px) of the enclosing
+ * [FeltTable], when inside one. [keepOnScreen] intersects this with the window
+ * rect and accounts for the rounded table corners so floating bubbles are never
+ * clipped by the rim, rounded corners, side panels, or screen edges.
+ */
+data class TableSafeBounds(val rect: androidx.compose.ui.geometry.Rect, val cornerRadiusPx: Float = 0f)
+
+val LocalTableBounds = androidx.compose.runtime.compositionLocalOf<TableSafeBounds?> { null }
+private val LocalKeepOnScreenHandled = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
-fun SpeechBubble(text: String, color: Color, tail: Tail? = Tail.BottomStart) = Box(Modifier.keepOnScreen()) {
-    // tail: a small rotated square peeking out towards the speaker's avatar
-    val tailMod = when (tail) {
-        Tail.BottomStart -> Modifier.align(Alignment.BottomStart).offset(x = 10.dp, y = 4.dp)
-        Tail.BottomEnd -> Modifier.align(Alignment.BottomEnd).offset(x = (-10).dp, y = 4.dp)
-        Tail.Start -> Modifier.align(Alignment.CenterStart).offset(x = (-4).dp)
-        null -> null
-    }
-    if (tailMod != null) Box(tailMod.size(10.dp).rotate(45f).background(Color(0xFFFFFDF6)))
-    Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFFFFDF6), shadowElevation = 5.dp) {
-        Text(text, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+private fun bubbleMaxWidth(): Dp {
+    val density = LocalDensity.current
+    val table = LocalTableBounds.current?.rect
+    val winW = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toFloat()
+    val availPx = table?.width ?: winW
+    if (availPx <= 0f) return 170.dp
+    val availDp = with(density) { availPx.toDp() }
+    return (availDp * 0.46f).coerceIn(116.dp, 180.dp)
+}
+
+@Composable
+fun SpeechBubble(text: String, color: Color, tail: Tail? = Tail.BottomStart) {
+    val maxW = bubbleMaxWidth()
+    val clamp = if (LocalKeepOnScreenHandled.current) Modifier else Modifier.keepOnScreen()
+    Box(clamp) {
+        // tail: a small rotated square peeking out towards the speaker's avatar
+        val tailMod = when (tail) {
+            Tail.BottomStart -> Modifier.align(Alignment.BottomStart).offset(x = 10.dp, y = 4.dp)
+            Tail.BottomEnd -> Modifier.align(Alignment.BottomEnd).offset(x = (-10).dp, y = 4.dp)
+            Tail.Start -> Modifier.align(Alignment.CenterStart).offset(x = (-4).dp)
+            null -> null
+        }
+        if (tailMod != null) Box(tailMod.size(10.dp).rotate(45f).background(Color(0xFFFFFDF6)))
+        Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFFFFDF6), shadowElevation = 5.dp) {
+            Text(text, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, lineHeight = 16.sp,
+                modifier = Modifier.widthIn(max = maxW).padding(horizontal = 10.dp, vertical = 4.dp))
+        }
     }
 }
 
 /**
- * Keeps a bubble inside the screen: it measures where it landed (before its
- * own shift, so there is no feedback) and slides back in by the overflow.
+ * A vertical stack of speech/reaction bubbles clamped as a single cohesive unit
+ * via [keepOnScreen], preventing stacked bubbles from colliding or double-shifting.
  */
 @Composable
-fun Modifier.keepOnScreen(margin: Dp = 22.dp): Modifier {
+fun BubbleColumn(
+    modifier: Modifier = Modifier,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    verticalSpacing: Dp = 5.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.keepOnScreen(),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        horizontalAlignment = horizontalAlignment,
+    ) {
+        CompositionLocalProvider(LocalKeepOnScreenHandled provides true) {
+            content()
+        }
+    }
+}
+
+/**
+ * Keeps a bubble (or stacked [BubbleColumn]) completely inside the visible safe
+ * area on both axes: the intersection of the window and, when inside a
+ * [FeltTable], the table's inner rounded contour (accounting for rounded corners).
+ * Measures the unscaled center via `localToWindow` before its own `.offset`, so
+ * there is no feedback loop and parent `scaleIn`/`scaleOut` animations never
+ * skew or jitter the clamping.
+ */
+@Composable
+fun Modifier.keepOnScreen(margin: Dp = 12.dp): Modifier {
     val density = LocalDensity.current
-    val screenW = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toFloat()
+    val container = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val tableInfo = LocalTableBounds.current
+    val table = tableInfo?.rect
+    val cornerR = tableInfo?.cornerRadiusPx ?: 0f
     val m = with(density) { margin.toPx() }
-    var shift by remember { mutableStateOf(0) }
+    val winW = container.width.toFloat()
+    val winH = container.height.toFloat()
+    val winMinX = m
+    val winMaxX = if (winW > 0f) winW - m else Float.POSITIVE_INFINITY
+    val winMinY = m
+    val winMaxY = if (winH > 0f) winH - m else Float.POSITIVE_INFINITY
+    val baseMinX = if (table != null) maxOf(winMinX, table.left + m) else winMinX
+    val baseMaxX = if (table != null) minOf(winMaxX, table.right - m) else winMaxX
+    val minY = if (table != null) maxOf(winMinY, table.top + m) else winMinY
+    val maxY = if (table != null) minOf(winMaxY, table.bottom - m) else winMaxY
+    var rawRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     return this
         .onGloballyPositioned { c ->
-            val x = c.positionInWindow().x; val w = c.size.width
-            val s = when {
-                w > screenW - 2 * m -> (m - x)
-                x < m -> m - x
-                x + w > screenW - m -> screenW - m - x - w
-                else -> 0f
-            }.roundToInt()
-            if (s != shift) shift = s
+            val w = c.size.width.toFloat()
+            val h = c.size.height.toFloat()
+            if (w <= 0f || h <= 0f) return@onGloballyPositioned
+            val center = c.localToWindow(Offset(w * 0.5f, h * 0.5f))
+            if (!center.x.isFinite() || !center.y.isFinite()) return@onGloballyPositioned
+            val r = androidx.compose.ui.geometry.Rect(
+                center.x - w * 0.5f,
+                center.y - h * 0.5f,
+                center.x + w * 0.5f,
+                center.y + h * 0.5f,
+            )
+            val prev = rawRect
+            if (prev == null ||
+                kotlin.math.abs(prev.left - r.left) > 0.5f ||
+                kotlin.math.abs(prev.top - r.top) > 0.5f ||
+                kotlin.math.abs(prev.width - r.width) > 0.5f ||
+                kotlin.math.abs(prev.height - r.height) > 0.5f) {
+                rawRect = r
+            }
         }
-        .offset { androidx.compose.ui.unit.IntOffset(shift, 0) }
+        .offset {
+            val r = rawRect ?: return@offset androidx.compose.ui.unit.IntOffset.Zero
+            if (baseMaxX <= baseMinX || maxY <= minY) return@offset androidx.compose.ui.unit.IntOffset.Zero
+            val syF = when {
+                r.height >= maxY - minY -> (minY + maxY) * 0.5f - r.center.y
+                r.top < minY -> minY - r.top
+                r.bottom > maxY -> maxY - r.bottom
+                else -> 0f
+            }
+            // Account for rounded table corners at the bubble's clamped vertical span
+            var cornerInset = 0f
+            if (table != null && cornerR > 0f) {
+                val clampedTop = r.top + syF
+                val clampedBot = r.bottom + syF
+                val distTop = (clampedTop - table.top).coerceAtLeast(0f)
+                val distBot = (table.bottom - clampedBot).coerceAtLeast(0f)
+                val minDist = minOf(distTop, distBot)
+                if (minDist < cornerR) {
+                    val dy = cornerR - minDist
+                    cornerInset = cornerR - kotlin.math.sqrt((cornerR * cornerR - dy * dy).coerceAtLeast(0f))
+                }
+            }
+            val minX = baseMinX + cornerInset
+            val maxX = baseMaxX - cornerInset
+            val sxF = when {
+                maxX <= minX || r.width >= maxX - minX -> (baseMinX + baseMaxX) * 0.5f - r.center.x
+                r.left < minX -> minX - r.left
+                r.right > maxX -> maxX - r.right
+                else -> 0f
+            }
+            androidx.compose.ui.unit.IntOffset(sxF.roundToInt(), syF.roundToInt())
+        }
 }
 
 /** A reaction: a single emoji in a round badge, a line of text in a speech bubble. */
 @Composable
 fun ReactionBubble(text: String) {
+    val maxW = bubbleMaxWidth()
+    val clamp = if (LocalKeepOnScreenHandled.current) Modifier else Modifier.keepOnScreen()
     val emojiOnly = text.count { !it.isLowSurrogate() } <= 2
-    if (emojiOnly) Surface(modifier = Modifier.keepOnScreen(), shape = CircleShape, color = Color(0xFFFFFDF6), shadowElevation = 6.dp, border = BorderStroke(1.dp, Gold)) {
+    if (emojiOnly) Surface(modifier = clamp, shape = CircleShape, color = Color(0xFFFFFDF6), shadowElevation = 6.dp, border = BorderStroke(1.dp, Gold)) {
         Text(text, fontSize = 24.sp, modifier = Modifier.padding(6.dp))
-    } else Surface(modifier = Modifier.keepOnScreen(), shape = RoundedCornerShape(14.dp), color = Color(0xFFFFFDF6), shadowElevation = 6.dp, border = BorderStroke(1.dp, Gold)) {
-        Text(text, color = Color(0xFF1C1A16), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.widthIn(max = 170.dp).padding(horizontal = 10.dp, vertical = 5.dp))
+    } else Surface(modifier = clamp, shape = RoundedCornerShape(14.dp), color = Color(0xFFFFFDF6), shadowElevation = 6.dp, border = BorderStroke(1.dp, Gold)) {
+        Text(text, color = Color(0xFF1C1A16), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.widthIn(max = maxW).padding(horizontal = 10.dp, vertical = 5.dp))
+    }
+}
+
+/**
+ * Animated wrapper for [ReactionBubble] that remembers the last non-null text
+ * during the exit transition so it never collapses to an empty dot while fading out.
+ */
+@Composable
+fun AnimatedReactionBubble(text: String?) {
+    var shown by remember { mutableStateOf(text ?: "") }
+    if (text != null) shown = text
+    AnimatedVisibility(visible = text != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+        if (shown.isNotEmpty()) ReactionBubble(shown)
     }
 }
 

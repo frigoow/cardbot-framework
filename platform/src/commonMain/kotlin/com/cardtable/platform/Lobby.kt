@@ -226,17 +226,35 @@ fun Modifier.tableBackdrop(): Modifier {
 @Composable
 fun FeltTable(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxWithConstraintsScope.() -> Unit) {
     val shape = RoundedCornerShape(48.dp)
+    val cornerPx = with(LocalDensity.current) { 48.dp.toPx() }
     val style = LocalAppTheme.current.style
     val melting = style == "cafe"
     val wooded = style == "cafe" || style == "mehana"
     val mehana = style == "mehana"
     val rim = Wood
+    var tableBounds by remember { mutableStateOf<TableSafeBounds?>(null) }
     Box(modifier.padding(horizontal = 10.dp)
+        .onGloballyPositioned { c ->
+            val w = c.size.width.toFloat(); val h = c.size.height.toFloat()
+            if (w > 0f && h > 0f) {
+                val tl = c.localToWindow(Offset.Zero)
+                if (tl.x.isFinite() && tl.y.isFinite()) {
+                    val r = androidx.compose.ui.geometry.Rect(tl.x, tl.y, tl.x + w, tl.y + h)
+                    val prev = tableBounds?.rect
+                    if (prev == null || kotlin.math.abs(prev.left - r.left) > 0.5f || kotlin.math.abs(prev.top - r.top) > 0.5f ||
+                        kotlin.math.abs(prev.width - r.width) > 0.5f || kotlin.math.abs(prev.height - r.height) > 0.5f) {
+                        tableBounds = TableSafeBounds(r, cornerPx)
+                    }
+                }
+            }
+        }
         .then(if (melting) Modifier.drawWithContent { drawContent(); meltingEdge(rim) } else Modifier)
         .shadow(20.dp, shape).clip(shape)
         .background(Brush.radialGradient(listOf(Felt2, Felt1, Felt0)))
         .then(if (wooded) Modifier.drawBehind { woodGrain(); if (mehana) shevitsaBorder() } else Modifier)
         .border(8.dp, Wood, shape).padding(8.dp)) {
-        BoxWithConstraints(Modifier.fillMaxSize().border(1.dp, Gold.copy(alpha = if (mehana) .45f else .28f), RoundedCornerShape(38.dp)), content = content)
+        CompositionLocalProvider(LocalTableBounds provides tableBounds) {
+            BoxWithConstraints(Modifier.fillMaxSize().border(1.dp, Gold.copy(alpha = if (mehana) .45f else .28f), RoundedCornerShape(38.dp)), content = content)
+        }
     }
 }
