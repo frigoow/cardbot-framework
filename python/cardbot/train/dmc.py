@@ -143,9 +143,10 @@ class DMCTrainer:
         """Plays every env's game to its end with the current network; returns the round's
         decisions, flattened: the CORE keys, "team", and the extra keys the env observed."""
         env, dev, bsz = self.env, self.device, self.env.num_envs
+        n_slots = getattr(env, "REWARD_SLOTS", 2)
         env.reset_all(round_seed)
         finished = np.zeros(bsz, dtype=bool)
-        final = np.zeros((bsz, 2), dtype=np.float32)
+        final = np.zeros((bsz, n_slots), dtype=np.float32)
         valid_step = torch.zeros((self.max_decisions, bsz), dtype=torch.bool, device=dev)
         teams = torch.zeros((self.max_decisions, bsz), dtype=torch.int8, device=dev)
         hists = self._buffer("history", (bsz, env.MAX_PLIES, env.PLY_DIM), self.dtype)
@@ -205,7 +206,7 @@ class DMCTrainer:
 
         fin = torch.from_numpy(final).to(dev)
         t = teams[:steps_run].long()
-        ret = torch.where(t == 0, fin[:, 0].unsqueeze(0), fin[:, 1].unsqueeze(0))
+        ret = fin[torch.arange(bsz, device=dev).unsqueeze(0), t.clamp(0, n_slots - 1)]
         v_idx = torch.nonzero(valid_step[:steps_run].reshape(-1), as_tuple=False).squeeze(-1)
 
         def flat(key, *shape):
@@ -323,22 +324,23 @@ def choose(model, obs: dict, device, amp: bool = False) -> np.ndarray:
 
 
 def play_mirrored(env, pick, seed: int = 7) -> tuple[float, float]:
-    """Team 0's and team 1's seats played by pick(obs, rng) -> action indices against uniformly
-    random play, each env's deal twice with the teams swapped. Returns pick's mean return per
-    deal and its 95% half-width over the env pairs."""
+    """Each reward slot (team 0/1 for 2-team games, or seat 0..N-1 for seat-reward games)
+    played by pick(obs, rng) -> action indices against uniformly random play on mirrored
+    deals. Returns pick's mean return per deal and its 95% half-width over the env deals."""
+    n_slots = getattr(env, "REWARD_SLOTS", 2)
     totals = np.zeros(env.num_envs)
-    for net_team in (0, 1):
+    for slot in range(n_slots):
         env.reset_all(seed)
-        rng = np.random.default_rng(seed + 1 + net_team)
+        rng = np.random.default_rng(seed + 1 + slot)
         while True:
             obs = env.observe()
             if not (obs["n_legal"] > 0).any():
                 break
             mine = pick(obs, rng)
             rand = (rng.random(env.num_envs) * np.maximum(obs["n_legal"], 1)).astype(np.int32)
-            idx = np.where(obs["team"] == net_team, mine, rand).astype(np.int32)
+            idx = np.where(obs["team"] == slot, mine, rand).astype(np.int32)
             done, reward = env.step(idx, auto_reset=False)
-            totals += np.where(done, reward[:, net_team], 0.0) / 2.0
+            totals += np.where(done, reward[:, slot], 0.0) / float(n_slots)
     mean = float(totals.mean())
     half = 1.96 * float(totals.std(ddof=1)) / math.sqrt(len(totals))
     return mean, half

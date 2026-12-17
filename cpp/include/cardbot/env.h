@@ -45,7 +45,31 @@ template <class Enc, class = void>
 struct HasBelief : std::false_type {};
 template <class Enc>
 struct HasBelief<Enc, std::void_t<decltype(Enc::kBeliefCards), decltype(Enc::kBeliefSeats)>> : std::true_type {};
+
+template <class Enc, class = void>
+struct HasRewardSlots : std::false_type {};
+template <class Enc>
+struct HasRewardSlots<Enc, std::void_t<decltype(Enc::kRewardSlots)>> : std::true_type {};
+
+template <class Enc, class = void>
+struct HasSeatReward : std::false_type {};
+template <class Enc>
+struct HasSeatReward<Enc, std::void_t<decltype(Enc::kSeatReward)>> : std::true_type {};
 }  // namespace detail
+
+/** Number of terminal reward slots returned by BatchEnv::step (2 for fixed 2-team games, G::kPlayers for per-seat). */
+template <class Enc>
+constexpr int rewardSlots() {
+    if constexpr (detail::HasRewardSlots<Enc>::value) return Enc::kRewardSlots;
+    else return 2;
+}
+
+/** Whether BatchEnv / BidEnv index rewards by seat instead of fixed team (for dynamic-partnership / individual games). */
+template <class Enc>
+constexpr bool seatReward() {
+    if constexpr (detail::HasSeatReward<Enc>::value) return Enc::kSeatReward;
+    else return rewardSlots<Enc>() > 2;
+}
 
 /** The fast policy's number of outputs for the encoder. */
 template <class Enc>
@@ -124,7 +148,7 @@ public:
             const auto& legal = legal_[std::size_t(b)];
             for (std::size_t k = 0; k < legal.size(); ++k) enc_.encodeAction(g, seat, legal[k], la + k * Enc::kActionDim);
             n_legal[b] = int(legal.size());
-            team[b] = g.team(seat);
+            team[b] = seatReward<Enc>() ? seat : g.team(seat);
         });
     }
 
@@ -165,16 +189,19 @@ public:
 
     /**
      * Plays legal action action_idx[b] in every env. A game that ends writes
-     * done[b] = 1 and its return per team (reward[b*2], reward[b*2+1]); with
-     * auto_reset it starts over at once, otherwise it waits for resetAll().
+     * done[b] = 1 and its return per slot (reward[b*kR .. b*kR+kR-1], where
+     * kR = rewardSlots<Enc>(), 2 for team games or kPlayers for seat-reward
+     * games); with auto_reset it starts over at once, otherwise it waits for
+     * resetAll().
      */
     void step(const std::int32_t* action_idx, std::uint8_t* done, float* reward, bool auto_reset) {
+        constexpr int kR = rewardSlots<Enc>();
         for (int b = 0; b < n_; ++b)
             if (!finished_[std::size_t(b)] && (action_idx[b] < 0 || action_idx[b] >= int(legal_[std::size_t(b)].size())))
                 throw std::out_of_range("cardbot::BatchEnv: action index out of the legal actions");
         parallel([&](int b) {
             done[b] = 0;
-            reward[2 * b] = reward[2 * b + 1] = 0.0f;
+            for (int r = 0; r < kR; ++r) reward[kR * b + r] = 0.0f;
             if (finished_[std::size_t(b)]) return;
             G& g = games_[std::size_t(b)];
             const auto& legal = legal_[std::size_t(b)];
@@ -183,8 +210,7 @@ public:
             advance(g, rngs_[std::size_t(b)]);
             if (g.finished()) {
                 done[b] = 1;
-                reward[2 * b] = enc_.reward(g, 0);
-                reward[2 * b + 1] = enc_.reward(g, 1);
+                for (int r = 0; r < kR; ++r) reward[kR * b + r] = enc_.reward(g, r);
                 if (auto_reset) g = fresh(rngs_[std::size_t(b)]);
                 else finished_[std::size_t(b)] = 1;
             }

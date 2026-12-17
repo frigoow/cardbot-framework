@@ -175,6 +175,15 @@ void testTwoSeat52Card() {
     CHECK(std::fabs(full3.count() - 84478098072866400.0) / 84478098072866400.0 < 1e-12);
     const auto h39 = full3.sampleUnchecked(rng);
     CHECK(h39.has_value() && popcount((*h39)[0]) == 13 && popcount((*h39)[1]) == 13 && popcount((*h39)[2]) == 13);
+    // sampleWeightedBatch for both 2-seat and 3-seat 52-card deals
+    Deal52::Weights w26(26, {1.0, 2.0, 0.0});
+    const auto b2 = full2.sampleWeightedBatch(rng, w26, 16);
+    CHECK(b2.size() == 16);
+    for (const auto& h : b2) CHECK(popcount(h[0]) == 13 && popcount(h[1]) == 13 && h[2] == 0);
+    Deal52::Weights w39(39, {1.0, 1.5, 2.0});
+    const auto b3 = full3.sampleWeightedBatch(rng, w39, 16);
+    CHECK(b3.size() == 16);
+    for (const auto& h : b3) CHECK(popcount(h[0]) == 13 && popcount(h[1]) == 13 && popcount(h[2]) == 13);
 }
 
 }  // namespace

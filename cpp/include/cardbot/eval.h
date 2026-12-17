@@ -93,4 +93,98 @@ DuelResult duel(const std::function<G(std::uint64_t)>& deal, const Agent<G>& a, 
     return duelPaired<G>(deal, a, b, pairs, [](double t0, double t1) { return (t0 + t1) / 2.0; }, seed, threads);
 }
 
+namespace detail {
+inline DuelResult summarizeDuel(const std::vector<double>& diff) {
+    DuelResult r;
+    const int n = int(diff.size());
+    r.pairs = n;
+    if (n == 0) return r;
+    double s1 = 0, s2 = 0;
+    int better = 0, tied = 0;
+    for (double d : diff) {
+        s1 += d;
+        s2 += d * d;
+        if (d > 0) ++better;
+        else if (d == 0) ++tied;
+    }
+    r.mean = s1 / n;
+    const double var = n > 1 ? (s2 - s1 * s1 / n) / (n - 1) : 0;
+    r.ci95 = 1.96 * std::sqrt(std::max(var, 0.0) / n);
+    r.a_better = double(better) / n;
+    r.a_tied = double(tied) / n;
+    return r;
+}
+}  // namespace detail
+
+/**
+ * N-table cyclic duplicate for individual / dynamic-partnership games (e.g.
+ * Kleurenwiezen, Skat, Hearts): each deal is played G::kPlayers times, with
+ * agent `a` rotating through seats 0..kPlayers-1 while `b` occupies all other
+ * seats. Averaging `a`'s payoff across all seats cancels deal luck completely
+ * (zero identically when a == b on zero-sum games) and tests mixed-partner play.
+ */
+template <class G>
+DuelResult duelSeats(const std::function<G(std::uint64_t)>& deal, const Agent<G>& a, const Agent<G>& b, int deals,
+                     std::uint64_t seed = 1, unsigned threads = 1) {
+    std::vector<double> diff(std::size_t(deals), 0.0);
+    std::atomic<int> next{0};
+    auto work = [&]() {
+        for (int i; (i = next++) < deals;) {
+            const std::uint64_t s = seed * 0x9E3779B97F4A7C15ull + std::uint64_t(i);
+            double sum = 0.0;
+            for (int a_seat = 0; a_seat < G::kPlayers; ++a_seat) {
+                G g = deal(s);
+                std::vector<Agent<G>> agents(std::size_t(G::kPlayers), b);
+                agents[std::size_t(a_seat)] = a;
+                std::mt19937_64 rng(s ^ (0xD1B54A32D192ED03ull * std::uint64_t(a_seat + 1)));
+                const G end = playOut(std::move(g), agents, rng);
+                sum += end.payoff(a_seat);
+            }
+            diff[std::size_t(i)] = sum / double(G::kPlayers);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned t = 1; t < threads; ++t) pool.emplace_back(work);
+    work();
+    for (auto& t : pool) t.join();
+    return detail::summarizeDuel(diff);
+}
+
+/**
+ * 6-table balanced 2A-vs-2B duplicate for 4-player dynamic-partnership games:
+ * plays all C(4, 2) = 6 assignments of two A seats and two B seats on the same
+ * deal, averaging A's per-seat payoff across all 6 tables. Captures both A+A
+ * partnership synergy and A+B mixed-partner play with zero deal-luck bias.
+ */
+template <class G>
+DuelResult duelBalanced2v2(const std::function<G(std::uint64_t)>& deal, const Agent<G>& a, const Agent<G>& b,
+                           int deals, std::uint64_t seed = 1, unsigned threads = 1) {
+    static_assert(G::kPlayers == 4, "duelBalanced2v2 requires a 4-player game");
+    static constexpr int kPairs[6][2] = {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}};
+    std::vector<double> diff(std::size_t(deals), 0.0);
+    std::atomic<int> next{0};
+    auto work = [&]() {
+        for (int i; (i = next++) < deals;) {
+            const std::uint64_t s = seed * 0x9E3779B97F4A7C15ull + std::uint64_t(i);
+            double sum = 0.0;
+            for (int t = 0; t < 6; ++t) {
+                G g = deal(s);
+                std::vector<Agent<G>> agents(4, b);
+                const int s0 = kPairs[t][0], s1 = kPairs[t][1];
+                agents[std::size_t(s0)] = a;
+                agents[std::size_t(s1)] = a;
+                std::mt19937_64 rng(s ^ (0x94D049BB133111EBull * std::uint64_t(t + 1)));
+                const G end = playOut(std::move(g), agents, rng);
+                sum += 0.5 * (end.payoff(s0) + end.payoff(s1));
+            }
+            diff[std::size_t(i)] = sum / 6.0;
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned t = 1; t < threads; ++t) pool.emplace_back(work);
+    work();
+    for (auto& t : pool) t.join();
+    return detail::summarizeDuel(diff);
+}
+
 }  // namespace cardbot

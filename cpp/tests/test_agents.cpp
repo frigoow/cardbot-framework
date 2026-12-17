@@ -82,6 +82,25 @@ int main() {
         CHECK(ws.states[1] == 10 && std::fabs(ws.weights[1] - 2.0) < 1e-9);
         CHECK(ws.states[2] == 30 && std::fabs(ws.weights[2] - 0.5) < 1e-9);
     }
+    // duelSeats (4-table cyclic) & duelBalanced2v2 (6-table balanced)
+    {
+        const auto rs1 = cardbot::duelSeats<G>(deal, cardbot::randomAgent<G>(), cardbot::randomAgent<G>(), 100, 11, 1);
+        const auto rs4 = cardbot::duelSeats<G>(deal, cardbot::randomAgent<G>(), cardbot::randomAgent<G>(), 100, 11, 4);
+        CHECK(rs1.mean == rs4.mean && rs1.ci95 == rs4.ci95);
+        CHECK(std::fabs(rs1.mean) < 3 * rs1.ci95 + 1e-9);
+        const auto rsb = cardbot::duelSeats<G>(deal, cardbot::rolloutAgent<G>(cardbot::randomAgent<G>(), ro),
+                                               cardbot::randomAgent<G>(), 80, 13, 4);
+        CHECK(rsb.mean - rsb.ci95 > 0);
+        const auto rb1 =
+            cardbot::duelBalanced2v2<G>(deal, cardbot::randomAgent<G>(), cardbot::randomAgent<G>(), 80, 17, 1);
+        const auto rb4 =
+            cardbot::duelBalanced2v2<G>(deal, cardbot::randomAgent<G>(), cardbot::randomAgent<G>(), 80, 17, 4);
+        CHECK(rb1.mean == rb4.mean && rb1.ci95 == rb4.ci95);
+        CHECK(std::fabs(rb1.mean) < 3 * rb1.ci95 + 1e-9);
+        const auto rbb = cardbot::duelBalanced2v2<G>(deal, cardbot::rolloutAgent<G>(cardbot::randomAgent<G>(), ro),
+                                                     cardbot::randomAgent<G>(), 60, 19, 4);
+        CHECK(rbb.mean - rbb.ci95 > 0);
+    }
     if (failures) { std::fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     std::printf("cardbot agents: all checks passed\n");
     return 0;

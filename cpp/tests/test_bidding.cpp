@@ -17,6 +17,11 @@ int failures = 0;
 using G = cardbot_test::MiniTrump;
 using BE = cardbot_test::MiniTrumpBidEncoder;
 
+struct SeatBidEnc : BE {
+    static constexpr bool kSeatReward = true;
+    float reward(const G& g, int seat) const { return float(g.payoff(seat)); }
+};
+
 }  // namespace
 
 int main() {
@@ -46,6 +51,15 @@ int main() {
     const auto r2 = env4.evaluate(1, pass_only, 2000, 5);
     std::printf("baseline vs always-pass bidder: %+.3f +- %.3f per deal\n", r2.mean, r2.ci95);
     CHECK(r2.mean - r2.ci95 > 0);
+
+    // 4-seat reward mode (kSeatReward = true): BidEnv uses per-seat payoffs and duelSeats evaluation
+    cardbot::BidEnv<G, SeatBidEnc> senv1(1), senv4(4);
+    const auto sa = senv1.generate(120, 9, 0.2, 1);
+    const auto sb = senv4.generate(120, 9, 0.2, 1);
+    CHECK(sa.n > 120 && sa.n == sb.n && sa.targets == sb.targets);
+    const auto sr = senv4.evaluate(1, 1, 200, 7);
+    CHECK(std::fabs(sr.mean) < 3 * sr.ci95 + 1e-9);
+
     if (failures) { std::fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     std::printf("cardbot bidding: all checks passed\n");
     return 0;

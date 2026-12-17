@@ -76,6 +76,7 @@ void bindBatchEnv(py::module_& m, const char* name) {
         .def_property_readonly_static("ACTION_DIM", [](py::object) { return Enc::kActionDim; })
         .def_property_readonly_static("MAX_LEGAL", [](py::object) { return Enc::kMaxLegal; })
         .def_property_readonly_static("POLICY_DIM", [](py::object) { return policyDim<Enc>(); })
+        .def_property_readonly_static("REWARD_SLOTS", [](py::object) { return rewardSlots<Enc>(); })
         .def("reset_all", &Env::resetAll, py::arg("seed"))
         .def("observe", [](const Env& env) {
             const py::ssize_t b = env.numEnvs();
@@ -119,7 +120,7 @@ void bindBatchEnv(py::module_& m, const char* name) {
             if (action_idx.size() != env.numEnvs()) throw std::invalid_argument("step: one action index per env");
             const py::ssize_t b = env.numEnvs();
             py::array_t<std::uint8_t> done(b);
-            py::array_t<float> reward({b, py::ssize_t(2)});
+            py::array_t<float> reward({b, py::ssize_t(rewardSlots<Enc>())});
             {
                 py::gil_scoped_release release;
                 env.step(action_idx.data(), done.mutable_data(), reward.mutable_data(), auto_reset);

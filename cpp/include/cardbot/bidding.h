@@ -42,6 +42,14 @@
 
 namespace cardbot {
 
+namespace detail {
+template <class BidEnc, class = void>
+struct BidSeatReward : std::false_type {};
+template <class BidEnc>
+struct BidSeatReward<BidEnc, std::void_t<decltype(BidEnc::kSeatReward)>>
+    : std::bool_constant<static_cast<bool>(BidEnc::kSeatReward)> {};
+}  // namespace detail
+
 /** The bid net's value for each of g's legal bids (in legalActions() order). */
 template <class G, class BidEnc>
 std::vector<float> bidValues(const BidModel& model, const BidEnc& enc, const G& g, const std::vector<ActionOf<G>>& legal) {
@@ -175,7 +183,7 @@ public:
                     row.n_hist = enc_.encode(g, seat, row.feat.data(), row.hist.data());
                     std::vector<std::uint64_t> seeds(static_cast<std::size_t>(std::max(1, samples)));
                     for (auto& s : seeds) s = rng();
-                    const int team = g.team(seat);
+                    const int reward_idx = detail::BidSeatReward<BidEnc>::value ? seat : g.team(seat);
                     for (const Action& a : legal) {
                         const int slot = enc_.bidSlot(g, seat, a);
                         if (slot < 0 || slot >= BidEnc::kNumBids) throw std::out_of_range("cardbot::BidEnv: bid slot");
@@ -184,7 +192,7 @@ public:
                             G b = g;
                             b.apply(a);
                             std::mt19937_64 r(s);
-                            sum += enc_.reward(finish(std::move(b), r), team);
+                            sum += enc_.reward(finish(std::move(b), r), reward_idx);
                         }
                         row.mask[std::size_t(slot)] = 1.0f;
                         row.tgt[std::size_t(slot)] = float(sum / double(seeds.size()));
@@ -217,7 +225,11 @@ public:
             std::mt19937_64 r(s);
             return enc.newGame(r);
         };
-        return duel<G>(deal, agent(a), agent(b), pairs, seed, unsigned(threads_));
+        if constexpr (detail::BidSeatReward<BidEnc>::value) {
+            return duelSeats<G>(deal, agent(a), agent(b), pairs, seed, unsigned(threads_));
+        } else {
+            return duel<G>(deal, agent(a), agent(b), pairs, seed, unsigned(threads_));
+        }
     }
 
 private:
