@@ -554,6 +554,155 @@ public:
         return last;
     }
 
+    /** Draw up to `count` belief-weighted worlds while building the weighted DP table(s) only once. */
+    std::vector<Hands> sampleWeightedBatch(std::mt19937_64& rng, const Weights& weights, int count,
+                                           const Accept& accept = {}, int max_tries = 1) const {
+        std::vector<Hands> out;
+        if (count <= 0) return out;
+        out.reserve(std::size_t(count));
+        const int tries = std::max(1, max_tries);
+        std::uniform_real_distribution<double> u(0.0, 1.0);
+
+        if (two_seat_) {
+            std::vector<double> pl_weights;
+            std::vector<std::vector<double>> pl_tabs;
+            double pl_tot = 0.0;
+            std::vector<double> base_tab;
+            if (!placements_.empty()) {
+                pl_weights.reserve(placements_.size());
+                pl_tabs.reserve(placements_.size());
+                for (const Placement& pl : placements_) {
+                    auto tab = buildWaysWeighted2(pl.domain, weights);
+                    const double w = ways2At(tab, 0, need_[0]);
+                    pl_weights.push_back(w);
+                    pl_tabs.push_back(std::move(tab));
+                    pl_tot += w;
+                }
+                if (pl_tot <= 0.0) {
+                    for (int n = 0; n < count; ++n) {
+                        if (auto h = sample(rng, accept, tries)) out.push_back(*h);
+                    }
+                    return out;
+                }
+            } else {
+                base_tab = buildWaysWeighted2(domain_, weights);
+                if (ways2At(base_tab, 0, need_[0]) <= 0.0) {
+                    for (int n = 0; n < count; ++n) {
+                        if (auto h = sample(rng, accept, tries)) out.push_back(*h);
+                    }
+                    return out;
+                }
+            }
+
+            for (int n = 0; n < count; ++n) {
+                std::optional<Hands> last;
+                bool picked = false;
+                for (int t = 0; t < tries; ++t) {
+                    const Domain* dom = &domain_;
+                    const std::vector<double>* tab = &base_tab;
+                    if (!placements_.empty()) {
+                        double x = u(rng) * pl_tot;
+                        std::size_t j = 0;
+                        while (j + 1 < placements_.size() && x >= pl_weights[j]) x -= pl_weights[j++];
+                        dom = &placements_[j].domain;
+                        tab = &pl_tabs[j];
+                    }
+                    int a = need_[0];
+                    Hands h{};
+                    for (std::size_t i = 0; i < cards_.size(); ++i) {
+                        const int b = int(cards_.size() - i) - a;
+                        const std::uint8_t d = (*dom)[i];
+                        const auto& cw = weights[i];
+                        const double w0 = (d & 1) && a > 0 ? cw[0] * ways2At(*tab, i + 1, a - 1) : 0.0;
+                        const double w1 = (d & 2) && b > 0 ? cw[1] * ways2At(*tab, i + 1, a) : 0.0;
+                        const double x = u(rng) * (w0 + w1);
+                        const int k = (x < w0 || w1 <= 0.0) ? 0 : 1;
+                        h[std::size_t(k)] |= std::uint64_t(1) << cards_[i];
+                        if (k == 0) --a;
+                    }
+                    last = h;
+                    if (!accept || accept(h)) {
+                        out.push_back(h);
+                        picked = true;
+                        break;
+                    }
+                }
+                if (!picked && last) out.push_back(*last);
+            }
+            return out;
+        }
+
+        std::vector<double> pl_weights;
+        std::vector<std::vector<double>> pl_tabs;
+        double pl_tot = 0.0;
+        std::vector<double> base_tab;
+        if (!placements_.empty()) {
+            pl_weights.reserve(placements_.size());
+            pl_tabs.reserve(placements_.size());
+            for (const Placement& pl : placements_) {
+                auto tab = buildWaysWeighted(pl.domain, weights);
+                const double w = waysAt(tab, 0, need_[0], need_[1]);
+                pl_weights.push_back(w);
+                pl_tabs.push_back(std::move(tab));
+                pl_tot += w;
+            }
+            if (pl_tot <= 0.0) {
+                for (int n = 0; n < count; ++n) {
+                    if (auto h = sample(rng, accept, tries)) out.push_back(*h);
+                }
+                return out;
+            }
+        } else {
+            base_tab = buildWaysWeighted(domain_, weights);
+            if (waysAt(base_tab, 0, need_[0], need_[1]) <= 0.0) {
+                for (int n = 0; n < count; ++n) {
+                    if (auto h = sample(rng, accept, tries)) out.push_back(*h);
+                }
+                return out;
+            }
+        }
+
+        for (int n = 0; n < count; ++n) {
+            std::optional<Hands> last;
+            bool picked = false;
+            for (int t = 0; t < tries; ++t) {
+                const Domain* dom = &domain_;
+                const std::vector<double>* tab = &base_tab;
+                if (!placements_.empty()) {
+                    double x = u(rng) * pl_tot;
+                    std::size_t j = 0;
+                    while (j + 1 < placements_.size() && x >= pl_weights[j]) x -= pl_weights[j++];
+                    dom = &placements_[j].domain;
+                    tab = &pl_tabs[j];
+                }
+                int a = need_[0], b = need_[1];
+                Hands h{};
+                for (std::size_t i = 0; i < cards_.size(); ++i) {
+                    const int cc = int(cards_.size() - i) - a - b;
+                    const std::uint8_t d = (*dom)[i];
+                    const auto& cw = weights[i];
+                    const double w0 = (d & 1) && a > 0 ? cw[0] * waysAt(*tab, i + 1, a - 1, b) : 0.0;
+                    const double w1 = (d & 2) && b > 0 ? cw[1] * waysAt(*tab, i + 1, a, b - 1) : 0.0;
+                    const double w2 = (d & 4) && cc > 0 ? cw[2] * waysAt(*tab, i + 1, a, b) : 0.0;
+                    const double x = u(rng) * (w0 + w1 + w2);
+                    int k = x < w0 ? 0 : x < w0 + w1 ? 1 : 2;
+                    if (k == 2 && w2 <= 0) k = w1 > 0 ? 1 : 0;
+                    h[std::size_t(k)] |= std::uint64_t(1) << cards_[i];
+                    if (k == 0) --a;
+                    else if (k == 1) --b;
+                }
+                last = h;
+                if (!accept || accept(h)) {
+                    out.push_back(h);
+                    picked = true;
+                    break;
+                }
+            }
+            if (!picked && last) out.push_back(*last);
+        }
+        return out;
+    }
+
 private:
     std::vector<int> cards_;
     Domain domain_;
