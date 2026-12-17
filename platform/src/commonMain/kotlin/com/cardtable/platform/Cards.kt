@@ -98,8 +98,11 @@ import kotlin.math.roundToInt
 /** The suits, in no game's order: each game maps its own card numbers onto these ([Deck]). */
 enum class Suit(val symbol: String) { CLUBS("♣"), DIAMONDS("♦"), HEARTS("♥"), SPADES("♠") }
 
-/** The ranks of the 32-card deck; [label] is the corner index. */
-enum class Rank(val label: String) { SEVEN("7"), EIGHT("8"), NINE("9"), TEN("10"), JACK("J"), QUEEN("Q"), KING("K"), ACE("A") }
+/** Playing-card ranks (full 52-card deck: 2..A); [label] is the corner index. */
+enum class Rank(val label: String) {
+    TWO("2"), THREE("3"), FOUR("4"), FIVE("5"), SIX("6"),
+    SEVEN("7"), EIGHT("8"), NINE("9"), TEN("10"), JACK("J"), QUEEN("Q"), KING("K"), ACE("A"),
+}
 
 data class PlayingCard(val suit: Suit, val rank: Rank)
 
@@ -171,6 +174,11 @@ fun CardBack(modifier: Modifier, width: Dp, height: Dp) {
 
 /** Pip positions (fractions of the pip area) of the number cards, as on a real deck. */
 val PIPS: Map<Rank, List<Pair<Float, Float>>> = mapOf(
+    Rank.TWO to listOf(.5f to .0f, .5f to 1f),                                                                                    // 2
+    Rank.THREE to listOf(.5f to .0f, .5f to .5f, .5f to 1f),                                                                      // 3
+    Rank.FOUR to listOf(.25f to .0f, .75f to .0f, .25f to 1f, .75f to 1f),                                                        // 4
+    Rank.FIVE to listOf(.25f to .0f, .75f to .0f, .5f to .5f, .25f to 1f, .75f to 1f),                                            // 5
+    Rank.SIX to listOf(.25f to .0f, .75f to .0f, .25f to .5f, .75f to .5f, .25f to 1f, .75f to 1f),                               // 6
     Rank.SEVEN to listOf(.25f to .0f, .75f to .0f, .5f to .25f, .25f to .5f, .75f to .5f, .25f to 1f, .75f to 1f),               // 7
     Rank.EIGHT to listOf(.25f to .0f, .75f to .0f, .5f to .25f, .25f to .5f, .75f to .5f, .5f to .75f, .25f to 1f, .75f to 1f),  // 8
     Rank.NINE to listOf(.25f to .0f, .75f to .0f, .25f to .33f, .75f to .33f, .5f to .5f, .25f to .67f, .75f to .67f, .25f to 1f, .75f to 1f), // 9
